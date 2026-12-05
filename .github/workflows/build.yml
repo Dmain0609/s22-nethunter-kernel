@@ -1,0 +1,54 @@
+name: build-ath9k
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk and install deps
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev libncurses5 cpio rsync
+      - name: Fetch source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download src-v1 -R ${{ github.repository }} -p s22-kernel-src.tar.gz
+          mkdir src && tar xzf s22-kernel-src.tar.gz -C src
+          ROOT=$(dirname "$(find src -maxdepth 3 -name Kbuild | head -1)")
+          echo "ROOT=$PWD/$ROOT" >> $GITHUB_ENV
+          test -d $ROOT/net/mac80211 || { echo "NO mac80211 IN SOURCE"; exit 1; }
+          test -d $ROOT/drivers/net/wireless/ath/ath9k || { echo "NO ath9k IN SOURCE"; exit 1; }
+      - name: Fetch clang
+        run: |
+          curl -L -o clang.tgz https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/android12-release/clang-r416183b.tar.gz
+          mkdir clang && tar xzf clang.tgz -C clang
+          echo "$PWD/clang/bin" >> $GITHUB_PATH
+      - name: Configure
+        working-directory: ${{ env.ROOT }}
+        run: |
+          cp $GITHUB_WORKSPACE/running.config .config
+          touch .scmversion
+          scripts/config --file .config -m MAC80211 -e WLAN_VENDOR_ATH -m ATH9K_HTC \
+            -d LOCALVERSION_AUTO --set-str LOCALVERSION "-android12-9-30958166-abS906BXXSIFYI3"
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          R=$(make -s ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)
+          echo "release: $R"
+          test "$R" = "5.10.223-android12-9-30958166-abS906BXXSIFYI3"
+      - name: Build
+        working-directory: ${{ env.ROOT }}
+        run: make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- modules
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ env.ROOT }}
+        run: |
+          mkdir out
+          cp net/mac80211/mac80211.ko drivers/net/wireless/ath/ath.ko drivers/net/wireless/ath/ath9k/ath9k_hw.ko drivers/net/wireless/ath/ath9k/ath9k_common.ko drivers/net/wireless/ath/ath9k/ath9k_htc.ko out/
+          curl -L -o out/htc_9271.fw https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/htc_9271.fw
+          grep -a -o 'vermagic=[ -~]*' out/ath9k_htc.ko
+          gh release create ath9k-${{ github.run_number }} out/* -R ${{ github.repository }} -t ath9k-${{ github.run_number }} -n "ath9k modules for S906B"
