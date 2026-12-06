@@ -33,7 +33,7 @@ jobs:
         run: |
           cp $GITHUB_WORKSPACE/running.config .config
           touch .scmversion
-          scripts/config --file .config -m MAC80211 -e WLAN_VENDOR_ATH -m ATH9K_HTC -d TRIM_UNUSED_KSYMS -d LOCALVERSION_AUTO --set-str LOCALVERSION "-android12-9-30958166-abS906BXXSIFYI3"
+          scripts/config --file .config -m MAC80211 -e WLAN_VENDOR_ATH -m ATH9K_HTC -d TRIM_UNUSED_KSYMS -d MAC80211_LEDS -d CRYPTO_FIPS -d CRYPTO_FIPS140 -d LOCALVERSION_AUTO --set-str LOCALVERSION "-android12-9-30958166-abS906BXXSIFYI3"
           make ARCH=arm64 TARGET_SOC=s5e9925 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           R=$(make -s ARCH=arm64 TARGET_SOC=s5e9925 LLVM=1 LLVM_IAS=1 CROSS_COMPILE=aarch64-linux-gnu- kernelrelease)
           echo "release: $R"
